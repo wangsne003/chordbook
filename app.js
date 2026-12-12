@@ -1,25 +1,37 @@
-/* 級數練習本 app.js — © 瑞梅國小 Steve Wang */
+/* 吉他級數練習本 app.js — © 瑞梅國小 Steve Wang */
 (() => {
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const LS_KEY = 'chordbook-v1';
 
 /* ---------- 樂理工具 ---------- */
 const KEYS = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const ALIAS = {'C#':1,'D#':3,'F#':6,'G#':8,'A#':10,'Cb':11,'Fb':4,'E#':5,'B#':0};
 const DEG = {i:0,ii:2,iii:4,iv:5,v:7,vi:9,vii:11};
+const DNUM = {i:0,ii:1,iii:2,iv:3,v:4,vi:5,vii:6};
+/* 依調性拼寫音名：小調的主音用慣用寫法（C♯m、F♯m、G♯m），和弦依級數的字母決定升降，例如 E 調的 vi 是 C♯m 而不是 D♭m */
+const MIN_NAME = ['C','C#','D','Eb','E','F','F#','G','G#','A','Bb','B'];
+const LETTERS = 'CDEFGAB', NAT = [0,2,4,5,7,9,11];
+const tonicName = (i, mode) => (mode==='minor' ? MIN_NAME : KEYS)[((i%12)+12)%12];
+function spell(tonic, dn, pc){
+  const li = (LETTERS.indexOf(tonic[0]) + dn) % 7;
+  let diff = ((pc - NAT[li]) % 12 + 12) % 12; if(diff > 6) diff -= 12;
+  return LETTERS[li] + (diff > 0 ? '♯'.repeat(diff) : '♭'.repeat(-diff));
+}
 const FIT = {same:'★ 同光輝歲月收尾', canon:'標準卡農', variant:'變體'};
 const pretty = k => k ? k[0] + k.slice(1).replace('b','♭').replace('#','♯') : '';
 /* 歌曲原調可以是大調（'D'）或小調（'Dm'） */
 function songKey(k, mode){
   if(!k) return null;
-  const minor = /m$/.test(String(k).trim());
+  const explicitMinor = /m$/.test(String(k).trim());
   const i = keyIdx(String(k).trim().replace(/m$/,''));
   if(i<0) return null;
-  const label = minor ? pretty(KEYS[i]) + 'm' : keyLabel(KEYS[i], mode);
+  /* 小調進行（例如安達魯西亞）裡的歌，原調就是小調主音，移調夾要用 Am／Em 指型 */
+  const minor = explicitMinor || mode==='minor';
+  const label = minor ? pretty(tonicName(i,'minor')) + 'm' : pretty(KEYS[i]);
   const hint = capoHint(KEYS[i], minor ? 'minor' : 'major');
   let play = i;
-  if(minor && mode!=='minor') play = (i+3)%12;
+  if(explicitMinor && mode!=='minor') play = (i+3)%12;
   return {i, minor, label, hint, play:KEYS[play]};
 }
 function keyIdx(k){ if(!k) return -1; k=String(k).replace('♭','b').replace('♯','#').trim(); const i=KEYS.indexOf(k); return i>=0?i:(k in ALIAS?ALIAS[k]:-1); }
@@ -35,16 +47,16 @@ function parseNum(tok){
   else if(suf==='m7') q='m7';
   else if(suf==='maj7') q = major ? 'maj7' : 'mmaj7';
   else if(suf) q = suf;
-  return {acc, deg:DEG[m[2].toLowerCase()], q};
+  return {acc, deg:DEG[m[2].toLowerCase()], dn:DNUM[m[2].toLowerCase()], q};
 }
 const QNAME = {maj:'',min:'m',dim:'dim','7':'7',m7:'m7',maj7:'maj7',mmaj7:'m(maj7)',sus4:'sus4',sus2:'sus2',add9:'add9'};
 const QINT = {maj:[0,4,7],min:[0,3,7],dim:[0,3,6],'7':[0,4,7,10],m7:[0,3,7,10],maj7:[0,4,7,11],mmaj7:[0,3,7,11],sus4:[0,5,7],sus2:[0,2,7],add9:[0,4,7,14]};
 const splitNums = s => String(s||'').split(/[\s–—\-,，、]+/).filter(Boolean);
-function chordOf(tok, key){
+function chordOf(tok, key, mode){
   const p = parseNum(tok), k = keyIdx(key);
   if(!p || k<0) return null;
   const root = (k + p.deg + p.acc + 24) % 12;
-  return {root, q:p.q, name: pretty(KEYS[root]) + QNAME[p.q]};
+  return {root, q:p.q, name: spell(tonicName(k, mode), p.dn, root) + QNAME[p.q]};
 }
 function capoHint(key, mode){
   const i = keyIdx(key); if(i<0) return '';
@@ -57,7 +69,7 @@ function capoHint(key, mode){
   if(c===0) return 'C 指型・不夾'; if(g===0) return 'G 指型・不夾';
   return c<=g ? `C 指型・夾 ${c}` : `G 指型・夾 ${g}`;
 }
-const keyLabel = (k, mode) => keyIdx(k)<0 ? '' : pretty(k) + (mode==='minor' ? ' 小調' : '');
+const keyLabel = (k, mode) => keyIdx(k)<0 ? '' : (mode==='minor' ? pretty(tonicName(keyIdx(k),'minor')) + ' 小調' : pretty(k));
 
 /* ---------- 日期 ---------- */
 const pad = n => String(n).padStart(2,'0');
@@ -206,7 +218,7 @@ function renderBoard(){
     <div class="board-head"><h2>${esc(p.name)}</h2>
       <div class="tools"><label for="vk">調</label><select id="vk">${keyOpts}</select>
       ${isCustom?`<button class="tool-btn" id="editProg">編輯</button>`:''}</div></div>
-    <div class="frets" id="frets" style="--cols:${Math.min(4,p.nums.length)}">${p.nums.map((n,i)=>{ const c=chordOf(n,key); return `<button class="fret" data-i="${i}" aria-label="播放 ${esc(n)} ${c?esc(c.name):''}"><span class="num">${esc(n.replace(/^b/,'♭'))}</span><span class="ch">${c?esc(c.name):'?'}</span></button>`; }).join('')}</div>
+    <div class="frets" id="frets" style="--cols:${Math.min(4,p.nums.length)}">${p.nums.map((n,i)=>{ const c=chordOf(n,key,p.mode); return `<button class="fret" data-i="${i}" aria-label="播放 ${esc(n)} ${c?esc(c.name):''}"><span class="num">${esc(n.replace(/^b/,'♭'))}</span><span class="ch">${c?esc(c.name):'?'}</span></button>`; }).join('')}</div>
     ${p.desc?`<p class="desc">${esc(p.desc)}</p>`:''}
     <div class="tools">
       <button class="play" id="playBtn">${isPlaying?'■ 停止':'▶ 播放進行'}</button>
@@ -222,13 +234,13 @@ function renderBoard(){
   $('loopBtn').onclick = () => { loop=!loop; renderBoard(); if(playing&&playing.tag==='board') startBoard(); };
   $('metroBtn').onclick = () => { metro=!metro; renderBoard(); if(playing&&playing.tag==='board') startBoard(); };
   $('playBtn').onclick = () => { if(playing&&playing.tag==='board'){ stopPlay(); renderBoard(); } else startBoard(); };
-  $('frets').querySelectorAll('.fret').forEach(b=>b.onclick=()=>{ audio(); const c=chordOf(p.nums[+b.dataset.i], key); if(c) strum(c, ctx.currentTime+0.02, true, 0.24, 2.2); flash(+b.dataset.i); });
+  $('frets').querySelectorAll('.fret').forEach(b=>b.onclick=()=>{ audio(); const c=chordOf(p.nums[+b.dataset.i], key, p.mode); if(c) strum(c, ctx.currentTime+0.02, true, 0.24, 2.2); flash(+b.dataset.i); });
   const ep=$('editProg'); if(ep) ep.onclick=()=>openProgForm(p);
 }
 function flash(i){ document.querySelectorAll('#frets .fret').forEach((f,j)=>f.classList.toggle('on', j===i)); }
 function startBoard(){
   const p = curProg(), key = viewKey(p);
-  playProgression(p.nums.map(n=>chordOf(n,key)), { bpm:S.settings.bpm, beats:S.settings.beats, loop, metro, pattern:S.settings.pattern,
+  playProgression(p.nums.map(n=>chordOf(n,key,p.mode)), { bpm:S.settings.bpm, beats:S.settings.beats, loop, metro, pattern:S.settings.pattern,
     onChord:i=>flash(i), onEnd:()=>{ flash(-1); renderBoard(); } });
   playing.tag='board';
   renderBoard();
@@ -324,7 +336,7 @@ function openSongForm(s){
     <div class="grid2">
       <label class="f">歌名<input id="sf-t" required value="${esc(v.t)}"></label>
       <label class="f">歌手<input id="sf-a" value="${esc(v.a)}"></label>
-      <label class="f">原調<select id="sf-k"><option value="">待查</option><optgroup label="大調">${KEYS.map(k=>`<option value="${k}" ${v.k===k?'selected':''}>${pretty(k)}</option>`).join('')}</optgroup><optgroup label="小調">${KEYS.map(k=>`<option value="${k}m" ${v.k===k+'m'?'selected':''}>${pretty(k)}m</option>`).join('')}</optgroup></select></label>
+      <label class="f">原調<select id="sf-k"><option value="">待查</option><optgroup label="大調">${KEYS.map(k=>`<option value="${k}" ${v.k===k?'selected':''}>${pretty(k)}</option>`).join('')}</optgroup><optgroup label="小調">${KEYS.map((k,i)=>`<option value="${k}m" ${v.k===k+'m'?'selected':''}>${pretty(MIN_NAME[i])}m</option>`).join('')}</optgroup></select></label>
       <label class="f">級數進行<select id="sf-p">${progs().map(x=>`<option value="${esc(x.id)}" ${x.id===v.p?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label class="f">出現段落<input id="sf-s" placeholder="例：副歌" value="${esc(v.s)}"></label>
       <label class="f">這首的級數寫法<input id="sf-pt" placeholder="例：I–V–vi–IV" value="${esc(v.pt)}"></label>
@@ -412,7 +424,7 @@ function renderQuiz(){
   renderWrong(); renderQuizStats();
 }
 function playQuestion(){
-  const ch = Q.target.nums.map(n=>chordOf(n, Q.key));
+  const ch = Q.target.nums.map(n=>chordOf(n, Q.key, Q.target.mode));
   playProgression(ch, { bpm:96, beats:2, loop:false, pattern:'strum' });
   playing.tag='quiz';
 }
@@ -443,7 +455,7 @@ function renderWrong(){
   if(!S.quiz.wrong.length){ el.innerHTML='<p class="hint" style="margin:0">目前沒有錯題。</p>'; $('wrongPractice').hidden=true; return; }
   $('wrongPractice').hidden=false;
   el.innerHTML = S.quiz.wrong.map(w=>{ const p=progById(w.p); if(!p) return ''; return `<div class="wrong-item"><span>${esc(p.name)} <small class="hint">錯 ${w.miss||1} 次・連對 ${w.streak||0}/2</small></span><button class="ghost" data-listen="${esc(p.id)}">聽 C 調</button></div>`; }).join('');
-  el.querySelectorAll('[data-listen]').forEach(b=>b.onclick=()=>{ const p=progById(b.dataset.listen); playProgression(p.nums.map(n=>chordOf(n, p.mode==='minor'?'A':'C')), {bpm:96,beats:2,pattern:'strum'}); });
+  el.querySelectorAll('[data-listen]').forEach(b=>b.onclick=()=>{ const p=progById(b.dataset.listen); playProgression(p.nums.map(n=>chordOf(n, p.mode==='minor'?'A':'C', p.mode)), {bpm:96,beats:2,pattern:'strum'}); });
 }
 $('quizPlay').onclick = () => { audio(); playQuestion(); };
 $('quizNext').onclick = () => { newQuestion(); };
@@ -551,13 +563,13 @@ $('goalMin').onchange = e => { S.settings.goal = Math.max(5, +e.target.value||30
 $('beatsPer').onchange = e => { S.settings.beats = +e.target.value; save(false); };
 $('exportBtn').onclick = () => {
   const blob = new Blob([JSON.stringify(snapshot(), null, 1)], {type:'application/json'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `級數練習本備份-${today()}.json`; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `吉他級數練習本備份-${today()}.json`; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 };
 $('importFile').onchange = async e => {
   const file = e.target.files[0]; if(!file) return;
   try{ const o = JSON.parse(await file.text()); const url=S.settings.gasUrl; S = merge(blank(), o); S.settings.gasUrl=url; save(); renderAll(); toast('已匯入備份'); }
-  catch(err){ toast('這個檔案不是級數練習本的備份'); }
+  catch(err){ toast('這個檔案不是吉他級數練習本的備份'); }
   e.target.value='';
 };
 let resetArmed=false;

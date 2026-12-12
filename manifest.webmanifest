@@ -1,6 +1,6 @@
 {
-  "name": "級數練習本",
-  "short_name": "級數練習本",
+  "name": "吉他級數練習本",
+  "short_name": "吉他級數練習本",
   "description": "吉他和弦級數進行練習：10 種常見進行、百首歌曲、聽和弦、聽音測驗與練習紀錄。",
   "lang": "zh-Hant",
   "start_url": "./index.html#book",
